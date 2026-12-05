@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AdamMaxx install check</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#000000">
+<style>body{margin:0;padding:16px;background:#000;color:#fff;font:15px/1.45 system-ui,sans-serif}h1{font-size:20px;margin:0 0 10px}
+#v{padding:14px;border-radius:12px;font-weight:700;margin:12px 0;background:#222}#v.ok{background:#1f6b2a}#v.bad{background:#8a1c1c}#v.warn{background:#7a5a00}
+.r{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #333}.r b{flex:0 0 46%}.r span{text-align:right;word-break:break-word}.y{color:#7dff8a}.n{color:#ff8a8a}.m{color:#ffd36b}
+button{width:100%;padding:14px;border:0;border-radius:10px;font:700 16px system-ui;margin-top:10px;background:#c8ff00;color:#000}button:disabled{opacity:.4}pre{white-space:pre-wrap;font-size:12px;color:#aaa}</style></head><body>
+<h1>Install check</h1><div id="v">Checking…</div><div id="rows"></div>
+<button id="ins" disabled>Try install now</button><button id="cp" style="background:#fff">Copy result</button><pre id="log"></pre>
+<script>
+(function(){
+var ua=navigator.userAgent,rows=[],ev=null,L=[];
+var ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+var inapp=/; wv\)|FBAN|FBAV|FB_IAB|Instagram|Snapchat|TikTok|Line\/|GSA\/|Claude|Telegram|Discord|WhatsApp|Messenger|Twitter|LinkedInApp|Pinterest|MicroMessenger|KAKAOTALK/i.test(ua)||(ios&&!/Safari\//i.test(ua))||window.self!==window.top;
+var sa=false;try{sa=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){}
+var https=location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1';
+function row(k,v,c){rows.push([k,v,c]);L.push(k+': '+v);draw()}
+function draw(){document.getElementById('rows').innerHTML=rows.map(function(r){return '<div class="r"><b>'+r[0]+'</b><span class="'+(r[2]||'')+'">'+String(r[1]).replace(/</g,'&lt;')+'</span></div>'}).join('')}
+function verdict(t,c){var v=document.getElementById('v');v.textContent=t;v.className=c||''}
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();ev=e;document.getElementById('ins').disabled=false;row('Install popup from browser','YES, ready','y');decide()});
+window.addEventListener('appinstalled',function(){verdict('Installed. Open it from your home screen.','ok')});
+document.getElementById('ins').onclick=function(){if(!ev)return;var e=ev;ev=null;this.disabled=true;e.prompt();e.userChoice.then(function(r){row('You chose',r.outcome,r.outcome==='accepted'?'y':'m')})};
+document.getElementById('cp').onclick=function(){var t=L.join('\n');try{navigator.clipboard.writeText(t).then(function(){document.getElementById('cp').textContent='Copied'},function(){document.getElementById('log').textContent=t})}catch(e){document.getElementById('log').textContent=t}};
+row('Link',location.href,'');
+row('Secure https link',https?'yes':'NO',https?'y':'n');
+row('Browser',ios?'iPhone / iPad':/android/i.test(ua)?'Android':'Computer',''); 
+row('Inside another app (WhatsApp, Instagram...)',inapp?'YES, install impossible here':'no',inapp?'n':'y');
+row('Already opened as installed app',sa?'YES':'no',sa?'m':'y');
+var chrome=/Chrome|CriOS|EdgA|Edg\/|SamsungBrowser|OPR/i.test(ua);row('Browser can show install popup',ios?'never on iPhone (use Share menu)':(chrome?'yes':'no (Firefox/others: use menu)'),ios?'m':(chrome?'y':'m'));
+var done=0,total=3;
+function fin(){if(++done===total)decide()}
+fetch('manifest.webmanifest',{cache:'no-store'}).then(function(r){var ct=r.headers.get('content-type')||'';row('Manifest file',r.status+' '+ct,r.ok?'y':'n');return r.ok?r.json():null}).then(function(m){if(!m){fin();return}
+ row('Manifest name / start_url',(m.name||'?')+' / '+m.start_url,'');
+ var ic=m.icons||[],has192=ic.some(function(i){return /192/.test(i.sizes)}),has512=ic.some(function(i){return /512/.test(i.sizes)});
+ row('Icons 192 and 512 listed',has192&&has512?'yes':'NO',has192&&has512?'y':'n');
+ return Promise.all(ic.map(function(i){return fetch(i.src,{cache:'no-store'}).then(function(r){return i.sizes+' '+r.status}).catch(function(){return i.sizes+' FAILED'})})).then(function(a){var bad=a.some(function(x){return !/ 200$/.test(x)});row('Icon files load',a.join(', '),bad?'n':'y')})}).catch(function(e){row('Manifest file','FAILED to load','n')}).then(fin);
+fetch('sw.js',{cache:'no-store'}).then(function(r){row('Service worker file',r.status,r.ok?'y':'n')}).catch(function(){row('Service worker file','FAILED','n')}).then(fin);
+if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(function(r){row('Service worker running',r&&r.active?'yes':'not yet (open the main app once, then come back)',r&&r.active?'y':'m')}).catch(function(){row('Service worker running','error','n')}).then(fin);else{row('Service worker running','not supported','n');fin()}
+var t0=Date.now();
+function decide(){
+ if(sa)return verdict('You are already inside the installed app. Nothing to fix.','ok');
+ if(!https)return verdict('PROBLEM: open the app from its https link. Install does not work from a file or http.','bad');
+ if(inapp)return verdict('PROBLEM: you are inside another app. Tap the 3 dots, choose Open in Chrome (Android) or Open in Safari (iPhone).','bad');
+ if(ios)return verdict('iPhone: there is no popup. Safari: Share button, then Add to Home Screen, then Add.','warn');
+ if(ev)return verdict('READY: tap the green button below, then Install.','ok');
+ if(done<total||Date.now()-t0<12000)return verdict('Checking… (wait up to 12 seconds)','');
+ verdict('Chrome is not offering install right now. Most common reasons: app already installed on this phone, you cancelled the popup recently, or a file above says NO. Use the Chrome menu (3 dots) and look for Install app.','warn')}
+setInterval(decide,1000);
+})();
+</script></body></html>
